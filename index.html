@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PEP - Admin Panel</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap" rel="stylesheet">
+    
+    <style>
+        :root {
+            --primary-color: #007bff;
+            --bg-color: #f4f7f6;
+            --card-bg: #ffffff;
+            --text-color: #333;
+            --success: #28a745;
+            --border-radius: 8px;
+        }
+
+        * { box-sizing: border-box; outline: none; }
+        body { margin: 0; font-family: 'Roboto', sans-serif; background-color: var(--bg-color); color: var(--text-color); }
+        .container { max-width: 800px; margin: 0 auto; padding: 20px; min-height: 100vh; }
+        
+        h1, h2 { color: #2c3e50; }
+        hr { border: 0; border-top: 1px solid #ddd; margin: 20px 0; }
+        .btn { padding: 10px 20px; background: var(--primary-color); color: #fff; border: none; border-radius: 4px; cursor: pointer; }
+        .btn-gray { background: #6c757d; }
+        
+        .panel { background: #fff; padding: 20px; border-radius: var(--border-radius); box-shadow: 0 4px 10px rgba(0,0,0,0.05); }
+        .progress-item { margin: 10px 0; display: flex; align-items: center; gap: 10px; }
+        .check { color: var(--success); }
+        
+        /* Dashboard Stats */
+        .info-row { margin-bottom: 8px; font-weight: 500; }
+        .toggle-group { display: flex; gap: 10px; margin-top: 5px; }
+        .toggle-btn { padding: 5px 10px; border: 1px solid #ddd; background: #eee; cursor: pointer; border-radius: 4px; }
+        .toggle-btn.active { background: var(--primary-color); color: white; border-color: var(--primary-color); }
+        
+        /* Shipments */
+        .shipment-card { border: 1px solid #ddd; border-radius: 4px; margin-bottom: 10px; background: #fff; }
+        .shipment-head { padding: 15px; background: #f8f9fa; cursor: pointer; display: flex; justify-content: space-between; align-items: center; font-weight: bold; }
+        .shipment-content { padding: 15px; display: none; border-top: 1px solid #ddd; }
+        .shipment-content.open { display: block; }
+        
+        .status-checks { display: flex; flex-direction: column; gap: 5px; margin-top: 10px; }
+        .tracking-link { color: var(--primary-color); text-decoration: none; }
+
+        /* Loader */
+        .loader { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255,255,255,0.9); z-index: 999; display: flex; justify-content: center; align-items: center; flex-direction: column; }
+        .spinner { border: 4px solid #f3f3f3; border-top: 4px solid var(--primary-color); border-radius: 50%; width: 30px; height: 30px; animation: spin 1s linear infinite; margin-bottom: 10px; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        /* Modal */
+        .modal { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 1000; display: flex; align-items: center; justify-content: center; }
+        .modal-content { background: #fff; padding: 25px; width: 90%; max-width: 500px; border-radius: 8px; max-height: 90vh; overflow-y: auto; }
+        .form-row { margin-bottom: 15px; }
+        .form-row label { display: block; margin-bottom: 5px; font-weight: 500; }
+        
+        /* FIX: Oprava stylů pro inputy, aby to nerozbilo checkboxy */
+        input[type="text"], input[type="password"], select { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 4px; }
+        input[type="checkbox"] { width: auto; margin-right: 10px; cursor: pointer; transform: scale(1.2); }
+
+        .hidden { display: none; }
+        .modal-footer { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
+    </style>
+</head>
+<body>
+
+    <div id="loader" class="loader">
+        <div class="spinner"></div>
+        <div>Spojuji se serverem...</div>
+    </div>
+
+    <div class="container" id="app"></div>
+    <div id="modal-container"></div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-app.js";
+        import { getDatabase, ref, set, update, onValue, push, remove } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-database.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyBfLkxU_CGtH1BvRHA31jnPzQslHjL8krs",
+            authDomain: "alena-zasilky-pep.firebaseapp.com",
+            databaseURL: "https://alena-zasilky-pep-default-rtdb.europe-west1.firebasedatabase.app",
+            projectId: "alena-zasilky-pep",
+            storageBucket: "alena-zasilky-pep.firebasestorage.app",
+            messagingSenderId: "333765604043",
+            appId: "1:333765604043:web:6fb64fbb4c4905c1f1614e"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getDatabase(app);
+        const container = document.getElementById('app');
+        const modalContainer = document.getElementById('modal-container');
+
+        // Tracking Helpers
+        const getTrackingLink = (carrier, number) => {
+            const map = {
+                "Zásilkovna": `https://tracking.packeta.com/cs/${number}`,
+                "Balíkovna": `https://www.balikovna.cz/cs/sledovat-balik/-/balik/${number}`,
+                "DPD": `https://www.dpdgroup.com/cz/mydpd/my-parcels/incoming?parcelNumber=${number}`,
+                "PPL": `https://www.ppl.cz/vyhledat-zasilku?shipmentId=${number}`,
+                "Česká pošta": `https://www.postaonline.cz/trackandtrace/-/zasilka/cislo?parcelNumbers=${number}`,
+                "One by Allegro / WE|DO": `https://onedelivery.cz/sledovani-zasilky?numer=${number}`
+            };
+            return map[carrier] || null;
+        };
+
+        const init = () => {
+            onValue(ref(db), (snapshot) => {
+                const data = snapshot.val();
+                
+                // Init DB if empty
+                if (!data || data.start === undefined) {
+                    set(ref(db, 'start'), 0);
+                    return;
+                }
+
+                document.getElementById('loader').classList.add('hidden');
+
+                if (data.completed == 1) {
+                    renderAdminPanel(data);
+                } else {
+                    renderProgress(data);
+                }
+            });
+        };
+
+        const renderProgress = (data) => {
+            let content = `
+                <div class="panel">
+                    <h1>Admin panel: PEP</h1>
+                    <hr>
+            `;
+
+            if (data.start === 0) {
+                content += `<p>Zatím není provedena registrace!</p>`;
+            } else {
+                content += `<p>Registrace je v průběhu, vyčkat prosím...</p>`;
+                
+                if (data.start >= 1) content += `<div class="progress-item"><i class="fas fa-check check"></i> Úvodní hlášení</div>`;
+                if (data.license == 1) content += `<div class="progress-item"><i class="fas fa-check check"></i> Souhlas s podmínkami a ochrana údajů</div>`;
+                if (data.login == 1) content += `<div class="progress-item"><i class="fas fa-check check"></i> Připojení k účtu</div>`;
+            }
+
+            content += `</div>`;
+            container.innerHTML = content;
+        };
+
+        const renderAdminPanel = (data) => {
+            const acc = data.account || {};
+            
+             // Auto-delete check for Admin too
+             if (data.zasilky) {
+                const today = new Date().toISOString().split('T')[0];
+                Object.keys(data.zasilky).forEach(key => {
+                    const z = data.zasilky[key];
+                    if (z.doruceno_datum && z.doruceno_datum !== today) {
+                        remove(ref(db, `zasilky/${key}`));
+                    }
+                });
+            }
+
+            container.innerHTML = `
+                <div class="panel">
+                    <h1>Admin panel - PEP</h1>
+                    <hr>
+                    <div class="info-row">Telefon: ${acc.telefon || 'XX'}</div>
+                    <div class="info-row">Jméno a příjmení: ${acc.jmeno || 'XX'}</div>
+                    <div class="info-row">Akronym: ${acc.akronym || 'XX'}</div>
+                    
+                    <div class="info-row" style="margin-top:15px;">
+                        <span style="color:blue; cursor:pointer; text-decoration:underline;" id="edit-email-btn">E-mail</span>:
+                        <div class="toggle-group" id="email-toggles">
+                            <div class="toggle-btn ${acc.email_status === 'Funguje' ? 'active' : ''}" onclick="window.setStatus('email', 'Funguje')">Funguje</div>
+                            <div class="toggle-btn ${acc.email_status === 'Nefunguje' ? 'active' : ''}" onclick="window.setStatus('email', 'Nefunguje')">Nefunguje</div>
+                        </div>
+                    </div>
+                    
+                    <div class="info-row" style="margin-top:10px;">
+                        WhatsApp:
+                        <div class="toggle-group" id="wa-toggles">
+                            <div class="toggle-btn ${acc.whatsapp_status === 'Funguje' ? 'active' : ''}" onclick="window.setStatus('whatsapp', 'Funguje')">Funguje</div>
+                            <div class="toggle-btn ${acc.whatsapp_status === 'Nefunguje' ? 'active' : ''}" onclick="window.setStatus('whatsapp', 'Nefunguje')">Nefunguje</div>
+                        </div>
+                    </div>
+
+                    <hr>
+                    <h3>Aktivní zásilky:</h3>
+                    <button class="btn" id="add-shipment-btn">Založit nějakou...</button>
+                    <div id="shipments-list" style="margin-top:20px;"></div>
+                </div>
+            `;
+
+            // Render Shipments
+            const list = document.getElementById('shipments-list');
+            if(data.zasilky) {
+                Object.entries(data.zasilky).forEach(([key, item]) => {
+                    list.appendChild(createShipmentElement(key, item));
+                });
+            }
+
+            // Bind Edit Email
+            document.getElementById('edit-email-btn').onclick = () => openLoginEditModal(acc);
+            
+            // Bind Add Shipment
+            document.getElementById('add-shipment-btn').onclick = () => openShipmentModal(null, acc);
+        };
+
+        window.setStatus = (type, val) => {
+            const key = type === 'email' ? 'email_status' : 'whatsapp_status';
+            update(ref(db, 'account'), { [key]: val });
+        };
+
+        const createShipmentElement = (key, item) => {
+            const el = document.createElement('div');
+            el.className = 'shipment-card';
+            
+            const link = getTrackingLink(item.kuryr, item.cislo);
+            const trackingDisplay = link 
+                ? `<a href="${link}" target="_blank" class="tracking-link">${item.cislo}</a>`
+                : item.cislo;
+            
+            const s = item.status || {};
+
+            el.innerHTML = `
+                <div class="shipment-head">
+                    <div>${item.nadpis}</div>
+                    <i class="fas fa-chevron-down"></i>
+                </div>
+                <div class="shipment-content">
+                    <p><strong>Kurýr:</strong> ${item.kuryr}</p>
+                    <p><strong>Číslo:</strong> ${trackingDisplay}</p>
+                    <p><strong>Telefon:</strong> ${item.telefon}</p>
+                    <p><strong>Email:</strong> ${item.email}</p>
+                    <p><strong>Jméno:</strong> ${item.jmeno}</p>
+                    <p><strong>Cena:</strong> ${item.cena} Kč</p>
+                    
+                    <button class="btn btn-gray" style="margin: 10px 0;" onclick="window.editShipment('${key}')">Editovat</button>
+
+                    <div class="status-checks">
+                        ${createCheck(key, 'objednano', 'Objednáno', s.objednano)}
+                        ${createCheck(key, 'odeslano', 'Odesláno', s.odeslano)}
+                        ${createCheck(key, 'v_preprave', 'V přepravě', s.v_preprave)}
+                        ${createCheck(key, 'na_vydejnim_miste', 'Na výdejním místě', s.na_vydejnim_miste)}
+                        ${createCheck(key, 'doruceno', 'Doručeno', s.doruceno)}
+                    </div>
+                </div>
+            `;
+
+            el.querySelector('.shipment-head').onclick = () => {
+                el.querySelector('.shipment-content').classList.toggle('open');
+            };
+            return el;
+        };
+
+        const createCheck = (key, statusKey, label, checked) => {
+            // FIX: Upravené styly přímo v labelu pro správné zarovnání checkboxu a textu
+            return `
+                <label style="display:flex; align-items:center; justify-content:flex-start; gap:10px; cursor:pointer; width:100%;">
+                    <input type="checkbox" ${checked ? 'checked' : ''} onchange="window.updateStatus('${key}', '${statusKey}', this.checked)">
+                    ${label}
+                </label>
+            `;
+        };
+
+        window.updateStatus = (key, statusKey, val) => {
+            const updates = { [`zasilky/${key}/status/${statusKey}`]: val };
+            if (statusKey === 'doruceno' && val === true) {
+                // Set delivery date for deletion
+                updates[`zasilky/${key}/doruceno_datum`] = new Date().toISOString().split('T')[0];
+            }
+            update(ref(db), updates);
+        };
+
+        // --- Modals ---
+
+        const openLoginEditModal = (acc) => {
+            modalContainer.innerHTML = `
+                <div class="modal">
+                    <div class="modal-content">
+                        <h2>Login</h2>
+                        <p>E-mail: ${acc.email || ''}, heslo: ${acc.heslo || ''}</p>
+                        <h3>Editovat:</h3>
+                        <div class="form-row"><label>E-mail:</label><input type="text" id="edit-email-val" value="${acc.email || ''}"></div>
+                        <div class="form-row"><label>Heslo:</label><input type="text" id="edit-pass-val" value="${acc.heslo || ''}"></div>
+                        <div class="modal-footer">
+                            <button class="btn btn-gray" onclick="document.getElementById('modal-container').innerHTML=''">Zrušit</button>
+                            <button class="btn" id="save-login-edit">Uložit změny</button>
+                        </div>
+                    </div>
+                </div>
+            `;
+            document.getElementById('save-login-edit').onclick = () => {
+                update(ref(db, 'account'), {
+                    email: document.getElementById('edit-email-val').value,
+                    heslo: document.getElementById('edit-pass-val').value
+                });
+                modalContainer.innerHTML = '';
+            };
+        };
+
+        window.editShipment = (key) => {
+             // Fetch specific data first (could pass it, but fetching ensures fresh data)
+            onValue(ref(db, `zasilky/${key}`), (snap) => {
+                openShipmentModal(key, snap.val());
+            }, { onlyOnce: true });
+        };
+
+        const openShipmentModal = (key, dataOrAccount) => {
+            const isEdit = !!key;
+            // If Edit: dataOrAccount is the shipment data
+            // If New: dataOrAccount is the account data (for prefill)
+            
+            const prefill = isEdit ? dataOrAccount : {
+                telefon: dataOrAccount.telefon,
+                email: dataOrAccount.email,
+                jmeno: `${dataOrAccount.jmeno || ''} ${dataOrAccount.akronym || ''}`.trim()
+            };
+
+            const carriers = ["Balíkovna", "DPD", "PPL", "Zásilkovna", "Česká pošta", "One by Allegro / WE|DO", "Jiné"];
+            
+            modalContainer.innerHTML = `
+                <div class="modal">
+                    <div class="modal-content">
+                        <h2>${isEdit ? 'Editovat zásilku' : 'Nová zásilka'}</h2>
+                        
+                        <div class="form-row">
+                            <label>Kurýr:</label>
+                            <select id="s-carrier">
+                                <option value="" disabled selected>Vyberte...</option>
+                                ${carriers.map(c => `<option value="${c}" ${prefill.kuryr === c ? 'selected' : ''}>${c}</option>`).join('')}
+                            </select>
+                        </div>
+
+                        <div class="form-row"><label>Číslo zásilky:</label><input type="text" id="s-number" value="${prefill.cislo || ''}"></div>
+                        <div class="form-row"><label>Nadpis zásilky:</label><input type="text" id="s-title" value="${prefill.nadpis || ''}"></div>
+                        <div class="form-row"><label>Telefon:</label><input type="text" id="s-phone" value="${prefill.telefon || ''}"></div>
+                        <div class="form-row"><label>Email:</label><input type="text" id="s-email" value="${prefill.email || ''}"></div>
+                        <div class="form-row"><label>Jméno a příjmení:</label><input type="text" id="s-name" value="${prefill.jmeno || ''}"></div>
+                        <div class="form-row">
+                            <label>Cena (Kč):</label>
+                            <div style="display:flex; align-items:center; gap:5px;">
+                                <input type="text" id="s-price" value="${prefill.cena || ''}" placeholder="Psát pouze čísla"> Kč
+                            </div>
+                        </div>
+
+                        <div class="modal-footer">
+                            <button class="btn btn-gray" onclick="document.getElementById('modal-container').innerHTML=''">Zpět</button>
+                            <button class="btn" id="s-save">Uložit</button>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            // Handle "Jiné"
+            const select = document.getElementById('s-carrier');
+            select.onchange = () => {
+                if(select.value === 'Jiné') {
+                    // Overlay for Custom Name
+                    const overlay = document.createElement('div');
+                    overlay.style = "position:absolute; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.6); display:flex; justify-content:center; align-items:center; z-index:2000;";
+                    overlay.innerHTML = `
+                        <div style="background:#fff; padding:20px; border-radius:8px; text-align:center;">
+                            <h3>Zadat název jiného dopravce:</h3>
+                            <input type="text" id="custom-carrier-val">
+                            <div style="margin-top:10px;">
+                                <button class="btn btn-gray" id="custom-back">Zpět</button>
+                                <button class="btn hidden" id="custom-confirm">Potvrdit</button>
+                            </div>
+                        </div>
+                    `;
+                    document.querySelector('.modal-content').appendChild(overlay);
+                    
+                    const cInput = document.getElementById('custom-carrier-val');
+                    const cConf = document.getElementById('custom-confirm');
+                    
+                    cInput.oninput = () => {
+                        if(cInput.value) cConf.classList.remove('hidden');
+                        else cConf.classList.add('hidden');
+                    };
+
+                    document.getElementById('custom-back').onclick = () => {
+                        overlay.remove();
+                        select.value = ""; // Reset
+                    };
+
+                    cConf.onclick = () => {
+                        const newOpt = document.createElement('option');
+                        newOpt.value = cInput.value;
+                        newOpt.text = cInput.value;
+                        newOpt.selected = true;
+                        select.add(newOpt);
+                        overlay.remove();
+                    };
+                }
+            };
+
+            // Handle Price Input
+            document.getElementById('s-price').oninput = (e) => {
+                e.target.value = e.target.value.replace(/[^0-9]/g, '');
+            };
+
+            // Save Logic
+            document.getElementById('s-save').onclick = () => {
+                const payload = {
+                    kuryr: select.value,
+                    cislo: document.getElementById('s-number').value,
+                    nadpis: document.getElementById('s-title').value,
+                    telefon: document.getElementById('s-phone').value,
+                    email: document.getElementById('s-email').value,
+                    jmeno: document.getElementById('s-name').value,
+                    cena: document.getElementById('s-price').value
+                };
+
+                // Simple Validation
+                if(Object.values(payload).some(x => !x)) {
+                    alert("Vyplňte všechna pole!");
+                    return;
+                }
+
+                if (isEdit) {
+                    update(ref(db, `zasilky/${key}`), payload);
+                } else {
+                    // New shipment
+                    payload.status = { objednano: false }; // Init status
+                    push(ref(db, 'zasilky'), payload);
+                }
+                modalContainer.innerHTML = '';
+            };
+        };
+
+        // Init
+        init();
+
+    </script>
+</body>
+</html>
