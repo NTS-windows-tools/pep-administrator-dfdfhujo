@@ -101,7 +101,8 @@
                 "DPD": `https://www.dpdgroup.com/cz/mydpd/my-parcels/incoming?parcelNumber=${number}`,
                 "PPL": `https://www.ppl.cz/vyhledat-zasilku?shipmentId=${number}`,
                 "Česká pošta": `https://www.postaonline.cz/trackandtrace/-/zasilka/cislo?parcelNumbers=${number}`,
-                "One by Allegro / WE|DO": `https://onedelivery.cz/sledovani-zasilky?numer=${number}`
+                "One by Allegro / WE|DO": `https://onedelivery.cz/sledovani-zasilky?numer=${number}`,
+                "NTS Yucan Fullfillment": `https://newtechnologysoftware.github.io/nts-shoptet-preprava-sledovani-userID/`
             };
             return map[carrier] || null;
         };
